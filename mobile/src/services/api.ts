@@ -2,11 +2,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
-const API_URL =
-  Platform.OS === 'web'
-    ? 'http://localhost:5000/api'
-    : 'http://192.168.1.10:5000/api';
-
+const API_URL = 'https://landconnect-ruv6.onrender.com/api';
 // ---------------- AUTH TOKEN STORAGE ----------------
 
 async function saveToken(token: string) {
