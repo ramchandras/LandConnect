@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -8,14 +7,20 @@ import {
   ActivityIndicator,
   Pressable,
   Alert,
+  Platform,
 } from 'react-native';
-
-import { WebView } from 'react-native-webview';
 
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 
 import { getProperties } from '@/services/api';
+
+// Load WebView only on native platforms.
+// This prevents the web export from loading a native-only component.
+const NativeWebView =
+  Platform.OS === 'web'
+    ? null
+    : require('react-native-webview').WebView;
 
 type Property = {
   id: number;
@@ -181,90 +186,83 @@ export default function PropertyMapScreen() {
     loadMapData();
   }, []);
 
-  
+  const loadMapData = async () => {
+    try {
+      setLoading(true);
 
-const loadMapData = async () => {
-  try {
-    setLoading(true);
+      // Request permission required by Android geocoding.
+      const permission =
+        await Location.requestForegroundPermissionsAsync();
 
-    // Request permission required by Android geocoding
-    const permission =
-      await Location.requestForegroundPermissionsAsync();
-
-    if (permission.status !== 'granted') {
-      Alert.alert(
-        'Location permission required',
-        'Please allow location access to find property coordinates.'
-      );
-      return;
-    }
-
-    const data: Property[] = await getProperties();
-    const mapped: MapProperty[] = [];
-
-    for (const property of data) {
-      try {
-        const locationText = String(
-          property.location || ''
-        ).trim();
-
-        if (!locationText) continue;
-
-        let results = await Location.geocodeAsync(
-          locationText
+      if (permission.status !== 'granted') {
+        Alert.alert(
+          'Location permission required',
+          'Please allow location access to find property coordinates.'
         );
+        return;
+      }
 
-        if (results.length === 0) {
-          results = await Location.geocodeAsync(
-            `${locationText}, India`
-          );
-        }
+      const data: Property[] = await getProperties();
+      const mapped: MapProperty[] = [];
 
-        if (results.length > 0) {
-          mapped.push({
-            ...property,
-            latitude: results[0].latitude,
-            longitude: results[0].longitude,
-          });
+      for (const property of data) {
+        try {
+          const locationText = String(
+            property.location || ''
+          ).trim();
 
-          console.log(
-            'Mapped property:',
-            property.title,
-            results[0].latitude,
-            results[0].longitude
-          );
-        } else {
-          console.log(
-            'Location not found:',
+          if (!locationText) continue;
+
+          let results = await Location.geocodeAsync(
             locationText
           );
+
+          if (results.length === 0) {
+            results = await Location.geocodeAsync(
+              `${locationText}, India`
+            );
+          }
+
+          if (results.length > 0) {
+            mapped.push({
+              ...property,
+              latitude: results[0].latitude,
+              longitude: results[0].longitude,
+            });
+
+            console.log(
+              'Mapped property:',
+              property.title,
+              results[0].latitude,
+              results[0].longitude
+            );
+          } else {
+            console.log(
+              'Location not found:',
+              locationText
+            );
+          }
+        } catch (error) {
+          console.log(
+            'Geocoding failed:',
+            property.location,
+            error
+          );
         }
-      } catch (error) {
-        console.log(
-          'Geocoding failed:',
-          property.location,
-          error
-        );
       }
+
+      setProperties(mapped);
+    } catch (error) {
+      console.log('Map loading error:', error);
+
+      Alert.alert(
+        'Map error',
+        'Unable to load properties. Check your backend connection.'
+      );
+    } finally {
+      setLoading(false);
     }
-
-    setProperties(mapped);
-
-  } catch (error) {
-    console.log('Map loading error:', error);
-
-    Alert.alert(
-      'Map error',
-      'Unable to load properties. Check your backend connection.'
-    );
-
-  } finally {
-    setLoading(false);
-  }
-};
-
-
-    // Keep the remaining existing geocoding code here.
+  };
 
   const getCurrentLocation = async () => {
     try {
@@ -330,33 +328,43 @@ const loadMapData = async () => {
       </View>
 
       <View style={styles.mapContainer}>
-        <WebView
-          ref={webViewRef}
-          source={{ html: mapHtml }}
-          style={styles.map}
-          originWhitelist={['*']}
-          javaScriptEnabled={true}
-          domStorageEnabled={true}
-          onMessage={handleMapMessage}
-          onError={() =>
-            Alert.alert(
-              'Map error',
-              'Unable to load the map. Check your internet connection.'
-            )
-          }
-        />
+        {NativeWebView ? (
+          <>
+            <NativeWebView
+              ref={webViewRef}
+              source={{ html: mapHtml }}
+              style={styles.map}
+              originWhitelist={['*']}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              onMessage={handleMapMessage}
+              onError={() =>
+                Alert.alert(
+                  'Map error',
+                  'Unable to load the map. Check your internet connection.'
+                )
+              }
+            />
 
-        <Pressable
-          style={styles.locationButton}
-          onPress={getCurrentLocation}
-          disabled={locating}
-        >
-          {locating ? (
-            <ActivityIndicator color="#176B45" />
-          ) : (
-            <Text style={styles.locationIcon}>◎</Text>
-          )}
-        </Pressable>
+            <Pressable
+              style={styles.locationButton}
+              onPress={getCurrentLocation}
+              disabled={locating}
+            >
+              {locating ? (
+                <ActivityIndicator color="#176B45" />
+              ) : (
+                <Text style={styles.locationIcon}>◎</Text>
+              )}
+            </Pressable>
+          </>
+        ) : (
+          <View style={styles.webFallback}>
+            <Text style={styles.webFallbackText}>
+              The interactive property map is available in the Android app.
+            </Text>
+          </View>
+        )}
       </View>
 
       <View style={styles.bottom}>
@@ -431,6 +439,20 @@ const styles = StyleSheet.create({
 
   map: {
     flex: 1,
+  },
+
+  webFallback: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    backgroundColor: '#EAF1EC',
+  },
+
+  webFallbackText: {
+    color: '#176B45',
+    fontSize: 16,
+    textAlign: 'center',
   },
 
   locationButton: {
